@@ -3,6 +3,7 @@ import json
 from app.core.config import settings
 from app.schemas.diagnostic import DiagnosticReport
 from app.schemas.ticket import TicketDraft
+from app.services.mongodb import save_anomaly_event, save_diagnostic_report, save_ticket_draft
 from orchestration.graph import diagnose_anomaly_event
 
 
@@ -76,6 +77,7 @@ def _generate_llm_analysis(result: dict[str, object]) -> dict[str, str] | None:
 
 
 def generate_diagnostic_report(anomaly_event: dict[str, object]) -> DiagnosticReport:
+    save_anomaly_event(anomaly_event)
     result = diagnose_anomaly_event(anomaly_event)
     llm_result = _generate_llm_analysis(result) or _build_fallback_analysis(result)
     ticket = TicketDraft(
@@ -84,10 +86,11 @@ def generate_diagnostic_report(anomaly_event: dict[str, object]) -> DiagnosticRe
         defect_description=str(result["defect_description"]),
         recommended_action=llm_result["recommended_action"],
     )
-    return DiagnosticReport(
+    report = DiagnosticReport(
         image_path=str(result["image_path"]),
         source_label=result.get("source_label"),
         category=result.get("category"),
+        event_ts=str(anomaly_event.get("event_ts")) if anomaly_event.get("event_ts") is not None else None,
         status=str(result["status"]),
         priority=str(ticket.priority),
         anomaly_score=float(result["anomaly_score"]) if result.get("anomaly_score") is not None else None,
@@ -101,3 +104,14 @@ def generate_diagnostic_report(anomaly_event: dict[str, object]) -> DiagnosticRe
         retrieved_matches=result.get("retrieved_matches", []),
         ticket_preview=ticket,
     )
+    save_diagnostic_report(report.model_dump())
+    save_ticket_draft(
+        {
+            **ticket.model_dump(),
+            "image_path": report.image_path,
+            "event_ts": report.event_ts,
+            "source_label": report.source_label,
+            "category": report.category,
+        }
+    )
+    return report

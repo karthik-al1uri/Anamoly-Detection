@@ -15,6 +15,7 @@ class DiagnosticReport(BaseModel):
     image_path: str
     source_label: str | None = None
     category: str | None = None
+    event_ts: str | None = None
     status: str
     priority: str
     anomaly_score: float | None = None

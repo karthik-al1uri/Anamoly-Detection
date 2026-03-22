@@ -71,7 +71,7 @@ async function fetchJson<T>(path: string, init?: RequestInit): Promise<T | null>
 async function loadDashboardData() {
   const anomaliesPayload = await fetchJson<{ items: AnomalyEvent[] }>('/api/anomalies/recent');
   const anomalies = anomaliesPayload?.items ?? [];
-  const latestAnomaly = anomalies[0] ?? null;
+  const latestAnomaly = anomalies.find((item) => item.status === 'anomaly' || item.is_anomaly) ?? null;
 
   let diagnostic: DiagnosticReport | null = null;
   if (latestAnomaly) {
@@ -118,8 +118,8 @@ export default async function HomePage() {
 
       <section className="panel stack">
         <div className="sectionHeader">
-          <h2>Recent anomaly events</h2>
-          <p>{anomalies.length > 0 ? 'Latest events from the backend anomaly feed.' : 'No anomaly events available yet.'}</p>
+          <h2>Recent scored events</h2>
+          <p>{anomalies.length > 0 ? 'Latest scored events from the backend feed, including normal and anomalous items.' : 'No anomaly events available yet.'}</p>
         </div>
         <div className="list">
           {anomalies.length > 0 ? (
@@ -147,7 +147,7 @@ export default async function HomePage() {
         <section className="panel stack">
           <div className="sectionHeader">
             <h2>Latest diagnostic</h2>
-            <p>{diagnostic ? `Generated via ${diagnostic.analysis_source}.` : 'No diagnostic available yet.'}</p>
+            <p>{diagnostic ? `Generated via ${diagnostic.analysis_source} for the latest flagged anomaly.` : 'No flagged anomaly available yet.'}</p>
           </div>
           {diagnostic ? (
             <>
@@ -165,14 +165,14 @@ export default async function HomePage() {
               </div>
             </>
           ) : (
-            <div className="emptyState">Diagnostics will appear once the backend can analyze the latest anomaly.</div>
+            <div className="emptyState">Diagnostics will appear once a scored event is flagged as an anomaly.</div>
           )}
         </section>
 
         <section className="panel stack">
           <div className="sectionHeader">
             <h2>Ticket preview</h2>
-            <p>{diagnostic ? 'Draft generated from the latest anomaly event.' : 'No ticket preview yet.'}</p>
+            <p>{diagnostic ? 'Draft generated from the latest flagged anomaly.' : 'No ticket preview yet.'}</p>
           </div>
           {diagnostic ? (
             <>
@@ -192,7 +192,7 @@ export default async function HomePage() {
               </div>
             </>
           ) : (
-            <div className="emptyState">Ticket previews will appear after diagnostics are generated.</div>
+            <div className="emptyState">Ticket previews will appear after a real anomaly is detected and diagnosed.</div>
           )}
         </section>
       </section>

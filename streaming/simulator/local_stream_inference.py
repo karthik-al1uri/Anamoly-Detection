@@ -73,13 +73,17 @@ def main() -> None:
         mse_score = score_image_path(frame_path, model, image_size=image_size, device=device)
         is_anomaly = bool(classify_error(mse_score, float(threshold)))
         status = "anomaly" if is_anomaly else "normal"
+        event_ts = datetime.now(timezone.utc).isoformat()
         event = {
             "event_id": index,
-            "timestamp": datetime.now(timezone.utc).isoformat(),
+            "event_ts": event_ts,
+            "timestamp": event_ts,
             "image_path": str(frame_path),
             "source_label": source_label,
+            "category": metadata.get("category"),
             "mse_score": mse_score,
             "threshold": float(threshold),
+            "threshold_strategy": metadata.get("threshold_strategy"),
             "is_anomaly": is_anomaly,
             "status": status,
         }
