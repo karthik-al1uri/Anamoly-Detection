@@ -1,4 +1,6 @@
 # Cold Start Streaming Defect Detector
+
+[![CI](https://github.com/karthik-al1uri/Anamoly-Detection/actions/workflows/ci.yml/badge.svg)](https://github.com/karthik-al1uri/Anamoly-Detection/actions/workflows/ci.yml)
  
  An end-to-end anomaly detection platform for manufacturing quality monitoring during cold-start production, where labeled defect samples are limited or unavailable.
  
@@ -405,6 +407,26 @@
  ```
  
 
- ## License
- 
- This repository is intended for educational and project demonstration use only
+## Running tests
+
+The test suite runs offline. MongoDB, Databricks and OpenAI are stubbed or disabled, so no `.env` is needed.
+
+```bash
+python -m venv .venv && source .venv/bin/activate
+pip install -r apps/api/requirements.txt numpy pytest httpx ruff
+pip install torch torchvision --index-url https://download.pytorch.org/whl/cpu   # optional: enables the autoencoder tests
+pytest -q
+ruff check .
+```
+
+| File | Covers |
+|---|---|
+| `tests/test_thresholds.py` | Percentile thresholds, binary metrics, threshold optimisation and calibration |
+| `tests/test_api.py` | FastAPI routes, the local JSONL fallback for recent anomalies, payload validation |
+| `tests/test_autoencoder.py` | Autoencoder shape and per-image reconstruction error (skipped without torch) |
+
+CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push and builds the Next.js dashboard.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

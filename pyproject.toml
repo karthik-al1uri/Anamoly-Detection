@@ -1,0 +1,9 @@
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 140
+extend-exclude = [".venv-api", "apps/dashboard"]
+
+[tool.ruff.lint]
+select = ["E9", "F"]

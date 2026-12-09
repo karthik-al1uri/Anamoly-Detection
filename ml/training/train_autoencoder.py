@@ -10,7 +10,6 @@ from ml.data.mvtec import create_evaluation_dataset, create_training_dataset
 from ml.inference.score_frame import compute_batch_reconstruction_errors
 from ml.inference.thresholds import calibrate_threshold, classify_error, compute_binary_metrics
 from ml.models.autoencoder import ConvAutoencoder
-``
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Train an autoencoder for MVTec anomaly detection.")
