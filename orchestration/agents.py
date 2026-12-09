@@ -11,7 +11,7 @@ def describe_defect(
     if source_label:
         parts.append(f"observed defect bucket: {source_label}")
     if mse_score is not None and threshold is not None:
-        parts.append(f"reconstruction error {mse_score:.6f} against threshold {threshold:.6f}")
+        parts.append(f"anomaly score {mse_score:.4g} against threshold {threshold:.4g}")
     return "; ".join(parts)
 
 
@@ -19,13 +19,20 @@ def retrieve_sop(defect_description: str, source_dir: str = "docs") -> dict[str,
     return query_index(defect_description, source_dir=source_dir, top_k=3)
 
 
-def determine_priority(status: str, threshold_gap: float | None = None) -> str:
+def determine_priority(status: str, threshold_gap: float | None = None, threshold: float | None = None) -> str:
+    """High priority when the score clears the threshold by 25% or more.
+
+    The gap is taken relative to the threshold so the rule works for any score scale
+    (legacy mean MSE around 0.003, normalised scores around 3).
+    """
     normalized_status = status.lower().strip()
     if normalized_status != "anomaly":
         return "medium"
-    if threshold_gap is not None and threshold_gap >= 0.001:
-        return "high"
-    return "medium"
+    if threshold_gap is None:
+        return "medium"
+    if threshold:
+        return "high" if threshold_gap / abs(threshold) >= 0.25 else "medium"
+    return "high" if threshold_gap >= 0.001 else "medium"
 
 
 def recommend_action(source_label: str | None, retrieved_context: str, priority: str) -> str:

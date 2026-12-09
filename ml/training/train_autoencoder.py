@@ -7,8 +7,9 @@ from torch import nn, optim
 from torch.utils.data import DataLoader
 
 from ml.data.mvtec import create_evaluation_dataset, create_training_dataset
+from ml.inference.pixel_stats import fit_error_statistics, normalized_scores
 from ml.inference.score_frame import compute_batch_reconstruction_errors
-from ml.inference.thresholds import calibrate_threshold, classify_error, compute_binary_metrics
+from ml.inference.thresholds import calibrate_threshold, classify_error, compute_binary_metrics, roc_auc
 from ml.models.autoencoder import ConvAutoencoder
 
 def parse_args() -> argparse.Namespace:
@@ -19,12 +20,13 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--batch-size", type=int, default=16, help="Batch size for training and evaluation.")
     parser.add_argument("--learning-rate", type=float, default=1e-3, help="Optimizer learning rate.")
     parser.add_argument("--image-size", type=int, default=256, help="Square resize value used for input images.")
-    parser.add_argument("--threshold-percentile", type=float, default=95.0, help="Percentile of training errors used as anomaly threshold.")
+    parser.add_argument("--threshold-percentile", type=float, default=99.0, help="Percentile of training-image scores used as anomaly threshold.")
     parser.add_argument(
         "--threshold-strategy",
         choices=["auto", "percentile", "balanced_accuracy", "f1"],
-        default="auto",
-        help="Strategy used to choose the anomaly threshold.",
+        default="percentile",
+        help="Strategy used to choose the anomaly threshold. 'percentile' uses training images only; the "
+        "label-based strategies tune on the evaluation set and overstate accuracy.",
     )
     parser.add_argument("--checkpoint-dir", default="artifacts/models", help="Directory where trained checkpoints will be saved.")
     parser.add_argument("--metrics-dir", default="artifacts/training", help="Directory where training metrics will be saved.")
@@ -60,10 +62,11 @@ def collect_training_errors(
     dataloader: DataLoader[torch.Tensor],
     model: ConvAutoencoder,
     device: str,
+    error_stats: tuple[torch.Tensor, torch.Tensor],
 ) -> list[float]:
     errors: list[float] = []
     for batch in dataloader:
-        errors.extend(compute_batch_reconstruction_errors(batch, model, device=device))
+        errors.extend(normalized_scores(batch.to(device), model, *error_stats))
     return errors
 
 
@@ -71,19 +74,22 @@ def collect_evaluation_records(
     dataloader: DataLoader[tuple[torch.Tensor, int, str]],
     model: ConvAutoencoder,
     device: str,
+    error_stats: tuple[torch.Tensor, torch.Tensor],
 ) -> list[dict[str, object]]:
     records: list[dict[str, object]] = []
 
     for frames, batch_labels, batch_paths in dataloader:
-        errors = compute_batch_reconstruction_errors(frames, model, device=device)
+        mean_mse = compute_batch_reconstruction_errors(frames, model, device=device)
+        scores = normalized_scores(frames.to(device), model, *error_stats)
         label_values = batch_labels.tolist()
 
-        for path, label, error in zip(batch_paths, label_values, errors):
+        for path, label, mse, score in zip(batch_paths, label_values, mean_mse, scores):
             records.append(
                 {
                     "image_path": path,
                     "label": int(label),
-                    "mse_score": error,
+                    "mean_mse": mse,
+                    "score": score,
                 }
             )
 
@@ -100,7 +106,7 @@ def evaluate_records(
 
     for record in records:
         label = int(record["label"])
-        error = float(record["mse_score"])
+        error = float(record["score"])
         prediction = classify_error(error, threshold)
         labels.append(label)
         predictions.append(prediction)
@@ -146,9 +152,11 @@ def main() -> None:
         epoch_losses.append(epoch_loss)
         print({"epoch": epoch, "loss": epoch_loss})
 
-    training_errors = collect_training_errors(training_loader, model, device)
-    evaluation_records = collect_evaluation_records(evaluation_loader, model, device)
-    evaluation_errors = [float(record["mse_score"]) for record in evaluation_records]
+    stats_loader = DataLoader(training_dataset, batch_size=args.batch_size, shuffle=False)
+    error_stats = fit_error_statistics(stats_loader, model, device=device)
+    training_errors = collect_training_errors(stats_loader, model, device, error_stats)
+    evaluation_records = collect_evaluation_records(evaluation_loader, model, device, error_stats)
+    evaluation_errors = [float(record["score"]) for record in evaluation_records]
     evaluation_labels = [int(record["label"]) for record in evaluation_records]
     threshold, threshold_details = calibrate_threshold(
         training_errors,
@@ -158,6 +166,11 @@ def main() -> None:
         strategy=args.threshold_strategy,
     )
     metrics, predictions = evaluate_records(evaluation_records, threshold)
+    image_roc_auc = {
+        "mean_mse (legacy)": roc_auc(evaluation_labels, [float(r["mean_mse"]) for r in evaluation_records]),
+        "normalized_top1pct": roc_auc(evaluation_labels, evaluation_errors),
+    }
+    print({"image_roc_auc": image_roc_auc, "f1": metrics["f1"], "recall": metrics["recall"]})
 
     checkpoint_dir = Path(args.checkpoint_dir)
     metrics_dir = Path(args.metrics_dir)
@@ -177,6 +190,9 @@ def main() -> None:
             "threshold_percentile": args.threshold_percentile,
             "threshold_strategy": args.threshold_strategy,
             "threshold_details": threshold_details,
+            "score_type": "normalized_top1pct",
+            "error_mean": error_stats[0],
+            "error_std": error_stats[1],
         },
         checkpoint_path,
     )
@@ -195,6 +211,8 @@ def main() -> None:
         "train_image_count": len(training_dataset),
         "test_image_count": len(evaluation_dataset),
         "epoch_losses": epoch_losses,
+        "score_type": "normalized_top1pct",
+        "image_roc_auc": image_roc_auc,
         "evaluation": metrics,
         "predictions": predictions,
         "checkpoint_path": str(checkpoint_path),

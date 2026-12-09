@@ -6,6 +6,7 @@ from ml.inference.thresholds import (
     compute_binary_metrics,
     estimate_threshold,
     optimize_threshold,
+    roc_auc,
 )
 
 
@@ -56,3 +57,14 @@ def test_calibrate_uses_eval_data():
     _, info = calibrate_threshold([0.1, 0.2], evaluation_errors=[0.1, 0.9], evaluation_labels=[0, 1])
     assert info["strategy_used"] == "balanced_accuracy"
     assert info["optimized_metric_value"] == 1.0
+
+
+def test_roc_auc_perfect_random_and_ties():
+    assert roc_auc([0, 0, 1, 1], [0.1, 0.2, 0.3, 0.4]) == 1.0
+    assert roc_auc([0, 1], [0.5, 0.5]) == 0.5
+    assert roc_auc([1, 0, 1, 0], [0.9, 0.8, 0.3, 0.1]) == pytest.approx(0.75)
+
+
+def test_roc_auc_needs_both_classes():
+    with pytest.raises(ValueError):
+        roc_auc([1, 1], [0.2, 0.3])

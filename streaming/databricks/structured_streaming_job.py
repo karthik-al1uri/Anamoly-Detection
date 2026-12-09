@@ -9,6 +9,7 @@ import torch
 from PIL import Image
 
 from ml.data.mvtec import build_image_transform
+from ml.inference.pixel_stats import normalized_scores
 from ml.inference.score_frame import compute_reconstruction_error, load_model_checkpoint
 from ml.inference.thresholds import classify_error
 
@@ -42,6 +43,7 @@ def build_microbatch_scorer(
     category: str | None,
     threshold_strategy: str | None,
     device: str,
+    error_stats=None,
 ):
     transform = build_image_transform(image_size)
 
@@ -55,7 +57,10 @@ def build_microbatch_scorer(
             image_path = row["path"]
             image = Image.open(io.BytesIO(row["content"])).convert("RGB")
             frame_tensor = transform(image)
-            mse_score = compute_reconstruction_error(frame_tensor, model=model, device=device)
+            if error_stats is not None:
+                mse_score = normalized_scores(frame_tensor.unsqueeze(0).to(device), model, *error_stats)[0]
+            else:
+                mse_score = compute_reconstruction_error(frame_tensor, model=model, device=device)
             is_anomaly = bool(classify_error(mse_score, threshold))
             results.append(
                 {
@@ -105,6 +110,7 @@ def main() -> None:
                 category=metadata.get("category"),
                 threshold_strategy=metadata.get("threshold_strategy"),
                 device=args.device,
+                error_stats=metadata.get("error_stats"),
             )
         )
         .option("checkpointLocation", args.checkpoint_location)

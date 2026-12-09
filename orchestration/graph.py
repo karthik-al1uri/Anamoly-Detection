@@ -21,7 +21,7 @@ def diagnose_anomaly_event(anomaly_event: dict[str, object]) -> dict[str, object
         threshold=threshold,
     )
     retrieval = retrieve_sop(defect_description)
-    priority = determine_priority(status, threshold_gap=threshold_gap)
+    priority = determine_priority(status, threshold_gap=threshold_gap, threshold=threshold)
     retrieved_context = str(retrieval.get("match") or "No relevant SOP context found.")
     recommended_action = recommend_action(source_label, retrieved_context, priority)
     ticket_preview = build_ticket(defect_description, recommended_action, priority=priority)

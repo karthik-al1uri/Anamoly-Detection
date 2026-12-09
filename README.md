@@ -17,6 +17,17 @@
  - **MongoDB persistence** for anomalies, diagnostics, and tickets
  - **Databricks SQL integration** with automatic fallback to MongoDB and local JSONL events
  
+## Results
+
+MVTec AD `bottle` test set: 83 images, 63 of them defective, all scored by the same trained autoencoder. Numbers come from `python -m ml.evaluation.calibrate_scoring --category bottle`, and the full per-image output is in [`docs/results/bottle_scoring.json`](docs/results/bottle_scoring.json).
+
+| Scoring | Image ROC AUC | Accuracy | Precision | Recall | F1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Mean reconstruction MSE (original) | 0.502 | 0.422 | 0.941 | 0.254 | 0.400 |
+| Per-pixel normalised error, top 1% (`ml/inference/pixel_stats.py`) | **0.982** | **0.952** | **0.984** | **0.952** | **0.968** |
+
+Averaging squared error over the whole image hid small defects. With mean MSE, the model ranked defective and good bottles at random (AUC 0.50). The new score expresses each pixel's error in standard deviations of that pixel's error on defect-free training images, applies a Gaussian blur (σ = 4), and averages the highest 1% of pixels. The model weights are unchanged. The operating threshold is the 99th percentile of training-image scores, so test labels are never used to pick it. (The original row's threshold was tuned on the test set, which flatters it.) Changing the blur to σ ∈ {2, 8} or the top fraction to {0.5%, 5%} keeps AUC between 0.980 and 0.986. The normalised map also localises defects, with a pixel-level ROC AUC of 0.670 against the ground-truth masks. That map is a coarse heat map, not a segmentation.
+
  ## Architecture
  
  ![System Architecture](docs/Architecture-Diagram.png)
@@ -87,7 +98,7 @@
  ### 1. Clone the repository
  
  ```bash
- git clone <your-repo-url>
+ git clone https://github.com/karthik-al1uri/Anamoly-Detection.git
  cd Anamoly-Detection
  ```
  
@@ -262,6 +273,16 @@
  python -m ml.training.train_autoencoder --category bottle
  ```
  
+ Training now fits the per-pixel error statistics, sets the threshold from training images, and logs image ROC AUC for both scoring methods.
+
+ ### Upgrade an existing checkpoint (no retraining)
+
+ ```bash
+ python -m ml.evaluation.calibrate_scoring --category bottle
+ ```
+
+ This fits the per-pixel error statistics, writes them and the new threshold into the checkpoint, and saves `artifacts/evaluation/bottle_scoring.json`. The streaming simulator and the Databricks job use the calibrated score automatically when the checkpoint has these statistics, and fall back to mean MSE when it doesn't.
+
  ### Run local streaming inference
  
  ```bash
@@ -421,9 +442,11 @@ ruff check .
 
 | File | Covers |
 |---|---|
-| `tests/test_thresholds.py` | Percentile thresholds, binary metrics, threshold optimisation and calibration |
+| `tests/test_thresholds.py` | Percentile thresholds, binary metrics, ROC AUC, threshold optimisation and calibration |
 | `tests/test_api.py` | FastAPI routes, the local JSONL fallback for recent anomalies, payload validation |
 | `tests/test_autoencoder.py` | Autoencoder shape and per-image reconstruction error (skipped without torch) |
+| `tests/test_pixel_stats.py` | Error statistics, blur, top-1% scoring; a sub-1% synthetic defect must outscore normal images and be localised |
+| `tests/test_priority.py` | Ticket priority from the threshold gap, on both score scales |
 
 CI (`.github/workflows/ci.yml`) runs ruff and pytest on every push and builds the Next.js dashboard.
 

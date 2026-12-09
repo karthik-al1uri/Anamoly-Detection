@@ -70,7 +70,8 @@ def main() -> None:
 
     for index, frame_path in enumerate(iterate_frames(args.dataset_path, fps=args.fps), start=1):
         source_label = Path(frame_path).parent.name
-        mse_score = score_image_path(frame_path, model, image_size=image_size, device=device)
+        error_stats = metadata.get("error_stats")
+        mse_score = score_image_path(frame_path, model, image_size=image_size, device=device, error_stats=error_stats)
         is_anomaly = bool(classify_error(mse_score, float(threshold)))
         status = "anomaly" if is_anomaly else "normal"
         event_ts = datetime.now(timezone.utc).isoformat()
@@ -84,6 +85,7 @@ def main() -> None:
             "mse_score": mse_score,
             "threshold": float(threshold),
             "threshold_strategy": metadata.get("threshold_strategy"),
+            "score_type": metadata.get("score_type", "mean_mse"),
             "is_anomaly": is_anomaly,
             "status": status,
         }

@@ -133,7 +133,7 @@ export default async function HomePage() {
                   <span className={`badge ${event.status === 'anomaly' || event.is_anomaly ? 'badgeAlert' : 'badgeOk'}`}>
                     {event.status ?? (event.is_anomaly ? 'anomaly' : 'normal')}
                   </span>
-                  <span>MSE {event.mse_score?.toFixed(6) ?? 'N/A'}</span>
+                  <span>Score {event.mse_score?.toPrecision(4) ?? 'N/A'}</span>
                 </div>
               </article>
             ))

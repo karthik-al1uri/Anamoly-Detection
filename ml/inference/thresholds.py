@@ -152,3 +152,24 @@ def calibrate_threshold(
         "evaluation_metrics": optimized_metrics,
         "percentile_threshold": percentile_threshold,
     }
+
+
+
+def roc_auc(labels, scores) -> float:
+    """Area under the ROC curve (probability a defective sample outscores a good one).
+
+    Threshold-free, so it is the fairest single number for comparing scoring methods.
+    Ties count as half. Vectorised, so it also handles millions of pixels.
+    """
+    labels_arr = np.asarray(labels).astype(bool)
+    scores_arr = np.asarray(scores, dtype=np.float64)
+    if labels_arr.shape != scores_arr.shape:
+        raise ValueError("Labels and scores must have the same length.")
+    n_pos, n_neg = int(labels_arr.sum()), int((~labels_arr).sum())
+    if n_pos == 0 or n_neg == 0:
+        raise ValueError("ROC AUC needs at least one positive and one negative label.")
+    _, inverse, counts = np.unique(scores_arr, return_inverse=True, return_counts=True)
+    upper = np.cumsum(counts)  # 1-based rank of the last element in each tie group
+    average_rank = upper - (counts - 1) / 2.0
+    ranks = average_rank[inverse]
+    return float((ranks[labels_arr].sum() - n_pos * (n_pos + 1) / 2) / (n_pos * n_neg))
